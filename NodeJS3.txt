@@ -1,0 +1,112 @@
+const express = require('express');
+const app = express();
+const PORT = 3000;
+
+// Middleware to parse JSON bodies
+app.use(express.json());
+
+// --- In-Memory Data Store ---
+// A simple object to store the state of each seat.
+// status can be 'available', 'locked', or 'booked'.
+const seats = {};
+const TOTAL_SEATS = 10;
+const LOCK_TIMEOUT_MS = 60 * 1000; // 1 minute lock timeout
+
+// Initialize all seats as 'available'
+for (let i = 1; i <= TOTAL_SEATS; i++) {
+  seats[i] = { status: 'available' };
+}
+
+// --- API Endpoints ---
+
+/**
+ * @route   GET /seats
+ * @desc    View the status of all seats
+ * @access  Public
+ */
+app.get('/seats', (req, res) => {
+  res.status(200).json(seats);
+});
+
+/**
+ * @route   GET /
+ * @desc    Welcome message for the booking system API
+ * @access  Public
+ */
+app.get('/', (req, res) => {
+    res.send('Welcome to the Concurrent Ticket Booking System API!');
+  });
+
+/**
+ * @route   POST /lock/:id
+ * @desc    Temporarily lock a seat for booking
+ * @access  Public
+ */
+app.post('/lock/:id', (req, res) => {
+  const seatId = req.params.id;
+
+  // Check if the seat exists
+  if (!seats[seatId]) {
+    return res.status(404).json({ message: 'Seat not found' });
+  }
+
+  const seat = seats[seatId];
+
+  // Check if the seat is available to be locked
+  if (seat.status !== 'available') {
+    return res.status(400).json({ message: `Seat ${seatId} is not available for locking` });
+  }
+
+  // Lock the seat
+  seat.status = 'locked';
+  
+  // Set a timeout to automatically unlock the seat after a specified duration
+  const timeoutId = setTimeout(() => {
+    // Check if the seat is still locked before unlocking
+    if (seats[seatId].status === 'locked') {
+      seats[seatId] = { status: 'available' }; // Reset the seat
+      console.log(`Seat ${seatId} lock expired and is now available.`);
+    }
+  }, LOCK_TIMEOUT_MS);
+  
+  // Store the timeout ID so we can clear it upon confirmation
+  seat.timeoutId = timeoutId;
+
+  res.status(200).json({ message: `Seat ${seatId} locked successfully. Confirm within 1 minute.` });
+});
+
+
+/**
+ * @route   POST /confirm/:id
+ * @desc    Confirm the booking of a locked seat
+ * @access  Public
+ */
+app.post('/confirm/:id', (req, res) => {
+  const seatId = req.params.id;
+
+  // Check if the seat exists
+  if (!seats[seatId]) {
+    return res.status(404).json({ message: 'Seat not found' });
+  }
+
+  const seat = seats[seatId];
+
+  // Only allow confirmation if the seat is currently locked
+  if (seat.status !== 'locked') {
+    return res.status(400).json({ message: 'Seat is not locked and cannot be booked' });
+  }
+
+  // Booking is confirmed, clear the automatic unlock timeout
+  clearTimeout(seat.timeoutId);
+
+  // Update seat status to 'booked' and clean up the object
+  seats[seatId] = { status: 'booked' };
+
+  res.status(200).json({ message: `Seat ${seatId} booked successfully!` });
+});
+
+
+// Start the server
+app.listen(PORT, () => {
+  console.log(`Booking server running on http://localhost:${PORT}`);
+});
